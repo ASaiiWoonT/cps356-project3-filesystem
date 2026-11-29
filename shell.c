@@ -1,4 +1,4 @@
-
+#include "recycle.h"
 #include "disk.h"
 #include "fs.h"
 #include <stdio.h>
@@ -133,6 +133,64 @@ void shell_run(struct Disk *disk, const char *disk_path)
             fs_mkdir(disk, current_id, args[1]);
         }
 
+        // Move a file or empty directory to the Recycle Bin.
+        else if (strcmp(args[0], "rm") == 0) {
+
+            if (argc != 2) {
+                printf("Usage: rm [name]\n");
+                continue;
+            }
+
+            bin_rm(disk, current_id, args[1]);
+        }
+
+        // Display Recycle Bin contents.
+        else if (strcmp(args[0], "bin") == 0) {
+
+            if (argc != 1) {
+                printf("Usage: bin\n");
+                continue;
+            }
+
+            bin_list(disk);
+        }
+
+        // Restore an item from the Recycle Bin.
+        else if (strcmp(args[0], "restore") == 0) {
+
+            if (argc == 2) {
+                bin_restore(disk, current_id, args[1], NULL);
+            }
+            else if (argc == 3) {
+                bin_restore(disk, current_id, args[1], args[2]);
+            }
+            else {
+                printf("Usage: restore [name] [destination]\n");
+            }
+        }
+
+        // Permanently delete an item from the Recycle Bin.
+        else if (strcmp(args[0], "delete") == 0) {
+
+            if (argc != 2) {
+                printf("Usage: delete [name]\n");
+                continue;
+            }
+
+            bin_delete(disk, args[1]);
+        }
+
+        // Empty the Recycle Bin.
+        else if (strcmp(args[0], "emptybin") == 0) {
+
+            if (argc != 1) {
+                printf("Usage: emptybin\n");
+                continue;
+            }
+
+            bin_empty(disk);
+        }
+        
         // Change the current directory.
         else if (strcmp(args[0], "cd") == 0) {
 

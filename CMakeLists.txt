@@ -9,4 +9,6 @@ set(CMAKE_C_EXTENSIONS OFF)
 add_executable(Project3 main.c disk.c
         shell.c
         fs.c
-        fs.h)
+        fs.h
+        recycle.c
+        recycle.h)
