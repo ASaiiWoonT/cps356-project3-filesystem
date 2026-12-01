@@ -5,10 +5,11 @@
 #include <string.h>
 #include <ctype.h>
 
+// Limit the size of a command line and how many parts it can have.
 #define MAX_INPUT 1024
 #define MAX_ARGS 10
 
-// Parse commands and quoted arguments.
+// Split the input in place. Quoted spaces stay in the same argument.
 static int parse_command(char *input, char *args[])
 {
     int argc = 0;
@@ -16,6 +17,7 @@ static int parse_command(char *input, char *args[])
 
     while (*p != '\0') {
 
+        // Skip spaces between arguments.
         while (isspace((unsigned char)*p)) {
             p++;
         }
@@ -24,10 +26,12 @@ static int parse_command(char *input, char *args[])
             break;
         }
 
+        // Stop before the argument list runs out of room.
         if (argc >= MAX_ARGS) {
             return -1;
         }
 
+        // Take everything up to the closing quote as one argument.
         if (*p == '"') {
             p++;
             args[argc++] = p;
@@ -40,15 +44,18 @@ static int parse_command(char *input, char *args[])
                 return -1;
             }
 
+            // End the quoted argument in place so args can point into the input buffer.
             *p = '\0';
             p++;
 
+            // A quoted argument must end the line or be followed by a space.
             if (*p != '\0' &&
                 !isspace((unsigned char)*p)) {
                 return -1;
             }
         }
         else {
+            // An unquoted argument ends at the next space.
             args[argc++] = p;
 
             while (*p != '\0' &&
@@ -71,19 +78,18 @@ static int parse_command(char *input, char *args[])
     return argc;
 }
 
-// Interactive shell loop.
+// Read one command at a time. Each session starts at the root.
 void shell_run(struct Disk *disk, const char *disk_path)
 {
     char input[MAX_INPUT];
     char *args[MAX_ARGS];
     char current_path[MAX_PATH_LENGTH];
 
-    // Start in the root directory.
     uint32_t current_id = ROOT_ID;
 
     while (1) {
 
-        // Display the current directory in the prompt.
+        // Use the current directory path in the prompt.
         if (fs_get_path(disk, current_id,
                         current_path, sizeof(current_path))) {
             printf("os_shell%s> ", current_path);
@@ -92,13 +98,15 @@ void shell_run(struct Disk *disk, const char *disk_path)
             printf("os_shell?> ");
         }
 
+        // Show the prompt immediately before waiting for input.
         fflush(stdout);
 
+        // End the loop when input runs out. The exit command handles saving.
         if (fgets(input, sizeof(input), stdin) == NULL) {
             break;
         }
 
-        // Reject excessively long input.
+        // Discard the rest of a long line before reading the next command.
         if (strchr(input, '\n') == NULL && !feof(stdin)) {
             int ch;
 
@@ -109,10 +117,12 @@ void shell_run(struct Disk *disk, const char *disk_path)
             continue;
         }
 
+        // Remove the line ending before splitting the input.
         input[strcspn(input, "\r\n")] = '\0';
 
         int argc = parse_command(input, args);
 
+        // Reject malformed input and skip blank lines before dispatching.
         if (argc < 0) {
             printf("Error: Invalid command format.\n");
             continue;
@@ -122,7 +132,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             continue;
         }
 
-        // Create a directory.
+        // Each branch checks the argument count before calling its handler.
         if (strcmp(args[0], "mkdir") == 0) {
 
             if (argc != 2) {
@@ -133,7 +143,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             fs_mkdir(disk, current_id, args[1]);
         }
 
-        // Move a file or empty directory to the Recycle Bin.
+        // Move an item to the bin so it can still be restored.
         else if (strcmp(args[0], "rm") == 0) {
 
             if (argc != 2) {
@@ -144,7 +154,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             bin_rm(disk, current_id, args[1]);
         }
 
-        // Display Recycle Bin contents.
+        // Show recycled items from all directories.
         else if (strcmp(args[0], "bin") == 0) {
 
             if (argc != 1) {
@@ -155,7 +165,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             bin_list(disk);
         }
 
-        // Restore an item from the Recycle Bin.
+        // Use the original parent unless the user supplies a destination.
         else if (strcmp(args[0], "restore") == 0) {
 
             if (argc == 2) {
@@ -169,7 +179,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             }
         }
 
-        // Permanently delete an item from the Recycle Bin.
+        // Release one recycled item permanently.
         else if (strcmp(args[0], "delete") == 0) {
 
             if (argc != 2) {
@@ -180,7 +190,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             bin_delete(disk, args[1]);
         }
 
-        // Empty the Recycle Bin.
+        // Release all recycled items.
         else if (strcmp(args[0], "emptybin") == 0) {
 
             if (argc != 1) {
@@ -191,7 +201,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             bin_empty(disk);
         }
         
-        // Change the current directory.
+        // Pass the current directory ID by address so cd can update it.
         else if (strcmp(args[0], "cd") == 0) {
 
             if (argc != 2) {
@@ -202,7 +212,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             fs_cd(disk, &current_id, args[1]);
         }
 
-        // Display the current directory.
+        // Show the full path of the current directory.
         else if (strcmp(args[0], "pwd") == 0) {
 
             if (argc != 1) {
@@ -213,7 +223,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             fs_pwd(disk, current_id);
         }
 
-        // List directory contents.
+        // Show the active children in the current directory.
         else if (strcmp(args[0], "ls") == 0) {
 
             if (argc != 1) {
@@ -224,7 +234,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             fs_ls(disk, current_id);
         }
 
-        // Create an empty file.
+        // Make a new empty file.
         else if (strcmp(args[0], "touch") == 0) {
 
             if (argc != 2) {
@@ -235,7 +245,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             fs_touch(disk, current_id, args[1]);
         }
 
-        // Write content into a file.
+        // Pass the target path and its replacement text.
         else if (strcmp(args[0], "write") == 0) {
 
             if (argc != 3) {
@@ -246,7 +256,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             fs_write(disk, current_id, args[1], args[2]);
         }
 
-        // Read file contents.
+        // Show the contents of the requested file.
         else if (strcmp(args[0], "read") == 0) {
 
             if (argc != 2) {
@@ -257,7 +267,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             fs_read(disk, current_id, args[1]);
         }
 
-        // Copy a file.
+        // Copy a file to a separate record at the destination.
         else if (strcmp(args[0], "cp") == 0) {
 
             if (argc != 3) {
@@ -268,7 +278,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             fs_cp(disk, current_id, args[1], args[2]);
         }
 
-        // Move or rename an item.
+        // Move or rename an existing item.
         else if (strcmp(args[0], "mv") == 0) {
 
             if (argc != 3) {
@@ -279,7 +289,7 @@ void shell_run(struct Disk *disk, const char *disk_path)
             fs_mv(disk, current_id, args[1], args[2]);
         }
 
-        // Save the virtual disk and exit.
+        // Exit only after a successful save, so the user can retry.
         else if (strcmp(args[0], "exit") == 0) {
 
             if (argc != 1) {
@@ -297,8 +307,8 @@ void shell_run(struct Disk *disk, const char *disk_path)
             printf("Failed.\n");
         }
 
-        // Handle unknown commands.
         else {
+            // No command matched this name.
             printf("Unknown command: %s\n", args[0]);
         }
     }

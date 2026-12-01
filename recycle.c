@@ -5,7 +5,7 @@
 #include <string.h>
 #include <time.h>
 
-// Pick the newest recycled item matching name (tie-break by highest id).
+// For a matching name, pick the latest timestamp. Higher IDs break ties.
 static struct Item *find_recycled_item(struct Disk *disk,
                                        const char *name)
 {
@@ -34,6 +34,7 @@ void bin_rm(struct Disk *disk,
             uint32_t current_id,
             const char *name)
 {
+    // Accept a single name for an item in the current directory.
     if (name == NULL || name[0] == '\0' ||
         strchr(name, '/') != NULL ||
         strcmp(name, ".") == 0 ||
@@ -55,12 +56,14 @@ void bin_rm(struct Disk *disk,
         return;
     }
 
+    // A directory can go in the bin only when it has no active children.
     if (target->type == DIRECTORY_ITEM &&
         fs_has_children(disk, target->id)) {
         printf("Error: Directory is not empty.\n");
         return;
     }
 
+    // Save the current parent path before hiding the item.
     char orig_path[sizeof(target->original_path)];
 
     if (!fs_get_path(disk, current_id,
@@ -70,6 +73,7 @@ void bin_rm(struct Disk *disk,
     }
 
     strcpy(target->original_path, orig_path);
+    // Record when the item was removed and mark it recycled. Its slot stays in use.
     target->deleted_at = (int64_t)time(NULL);
     target->state = RECYCLED;
 
@@ -77,7 +81,7 @@ void bin_rm(struct Disk *disk,
            target->name);
 }
 
-// Display all items currently stored in the Recycle Bin.
+// Collect the recycled records and show the newest entries first.
 void bin_list(const struct Disk *disk)
 {
     const struct Item *items[MAX_ITEMS];
@@ -94,7 +98,7 @@ void bin_list(const struct Disk *disk)
         return;
     }
 
-    // Sort newest first so index 1 matches restore/delete selection.
+    // Use the same order as restore and delete when names match.
     for (int i = 0; i < count - 1; i++) {
         for (int j = i + 1; j < count; j++) {
             if (items[j]->deleted_at > items[i]->deleted_at ||
@@ -112,6 +116,7 @@ void bin_list(const struct Disk *disk)
     for (int i = 0; i < count; i++) {
         const struct Item *item = items[i];
         char time_str[32] = "unknown";
+        // Convert the stored time to a date and time for display.
         time_t raw = (time_t)item->deleted_at;
         struct tm *tm_info = localtime(&raw);
 
@@ -120,6 +125,7 @@ void bin_list(const struct Disk *disk)
                      "%Y-%m-%d %H:%M:%S", tm_info);
         }
 
+        // Show the original location for every item and the byte count for files.
         if (item->type == DIRECTORY_ITEM) {
             printf("%d. \"%s\" [Directory] | Original Location: %s | Deleted: %s\n",
                    i + 1,
@@ -138,7 +144,7 @@ void bin_list(const struct Disk *disk)
     }
 }
 
-// Restore a recycled item to its original directory or a specified directory.
+// Find a recycled entry and check whether its destination can accept it.
 void bin_restore(struct Disk *disk,
                  uint32_t current_id,
                  const char *name,
@@ -158,10 +164,11 @@ void bin_restore(struct Disk *disk,
         return;
     }
 
+    // Use the original parent by default, or resolve the path the user supplied.
     uint32_t dest_id = 0;
 
     if (destination == NULL) {
-        // Look up original parent by ID so a recreated folder doesn't count.
+        // Use the original ID so a new folder with the same path does not count.
         struct Item *parent =
             disk_find(disk, target->parent_id);
 
@@ -189,12 +196,14 @@ void bin_restore(struct Disk *disk,
         dest_id = dest_dir->id;
     }
 
+    // Check for an active item with the same name before restoring.
     if (fs_find_child(disk, dest_id, target->name) != NULL) {
         printf("Error: An item named '%s' already exists in the destination.\n",
                target->name);
         return;
     }
 
+    // Build the destination path for the result message.
     char resolved_path[MAX_PATH_LENGTH];
 
     if (!fs_get_path(disk, dest_id,
@@ -203,6 +212,7 @@ void bin_restore(struct Disk *disk,
                destination ? destination : target->original_path);
     }
 
+    // Make the item visible again and clear its deletion metadata.
     target->parent_id = dest_id;
     target->state = ACTIVE;
     target->deleted_at = 0;
@@ -213,7 +223,7 @@ void bin_restore(struct Disk *disk,
            resolved_path);
 }
 
-// Permanently delete a single item from the Recycle Bin.
+// Free one matching recycled slot so it can be used for a new item.
 void bin_delete(struct Disk *disk,
                 const char *name)
 {
@@ -231,6 +241,7 @@ void bin_delete(struct Disk *disk,
         return;
     }
 
+    // Keep the name for the result message because releasing the slot clears it.
     char saved_name[sizeof(target->name)];
     strcpy(saved_name, target->name);
 
@@ -244,7 +255,7 @@ void bin_delete(struct Disk *disk,
            saved_name);
 }
 
-// Permanently delete all items in the Recycle Bin.
+// Release each recycled slot and report how many were freed.
 void bin_empty(struct Disk *disk)
 {
     int removed = 0;

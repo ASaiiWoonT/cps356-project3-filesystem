@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
-// Find an active child inside a directory.
+// Find a visible child by checking both its parent ID and its name.
 struct Item *fs_find_child(struct Disk *disk,
                            uint32_t parent_id,
                            const char *name)
@@ -20,7 +20,7 @@ struct Item *fs_find_child(struct Disk *disk,
     return NULL;
 }
 
-// Check whether a directory contains active items.
+// Only active children count when checking whether a directory is empty.
 int fs_has_children(struct Disk *disk,
                     uint32_t directory_id)
 {
@@ -34,7 +34,7 @@ int fs_has_children(struct Disk *disk,
     return 0;
 }
 
-// Resolve absolute and relative paths.
+// Start at the root for an absolute path, or at the current directory.
 struct Item *fs_resolve_path(struct Disk *disk,
                              uint32_t current_id,
                              const char *path)
@@ -46,6 +46,7 @@ struct Item *fs_resolve_path(struct Disk *disk,
         return NULL;
     }
 
+    // Work on a copy because splitting the path changes the string.
     strcpy(copy, path);
 
     uint32_t id = current_id;
@@ -60,6 +61,7 @@ struct Item *fs_resolve_path(struct Disk *disk,
         return NULL;
     }
 
+    // Read one path component at a time. Each step must start in a directory.
     char *part = strtok(copy, "/");
 
     while (part != NULL) {
@@ -71,6 +73,7 @@ struct Item *fs_resolve_path(struct Disk *disk,
         if (strcmp(part, ".") == 0) {
             // Stay in the current directory.
         }
+        // Move up one level. The root stays in place when asked to go up.
         else if (strcmp(part, "..") == 0) {
 
             if (current->id != ROOT_ID) {
@@ -92,6 +95,7 @@ struct Item *fs_resolve_path(struct Disk *disk,
         part = strtok(NULL, "/");
     }
 
+    // A trailing slash is allowed only for a directory.
     if (path[strlen(path) - 1] == '/' &&
         current->type != DIRECTORY_ITEM) {
         return NULL;
@@ -100,12 +104,13 @@ struct Item *fs_resolve_path(struct Disk *disk,
     return current;
 }
 
-// Build the absolute path using parent IDs.
+// Walk up to the root, then write the names in reverse order.
 int fs_get_path(struct Disk *disk,
                 uint32_t current_id,
                 char *path,
                 size_t path_size)
 {
+    // Remember each name as we follow parent IDs toward the root.
     const char *names[MAX_ITEMS];
     int count = 0;
 
@@ -131,6 +136,7 @@ int fs_get_path(struct Disk *disk,
 
     for (int i = count - 1; i >= 0; i--) {
 
+        // Check that the next name, separator, and ending null all fit.
         size_t required = strlen(path)
                         + strlen(names[i])
                         + (i > 0 ? 1 : 0)
@@ -150,7 +156,7 @@ int fs_get_path(struct Disk *disk,
     return 1;
 }
 
-// Validate a file or directory name.
+// Accept a single name that fits in the record. Slash, dot, and dot-dot are reserved.
 static int valid_name(const char *name)
 {
     if (name == NULL || name[0] == '\0') {
@@ -170,7 +176,7 @@ static int valid_name(const char *name)
     return 1;
 }
 
-// Create a new directory.
+// Check the name and look for a same-name sibling before using a slot.
 void fs_mkdir(struct Disk *disk,
               uint32_t current_id,
               const char *name)
@@ -193,6 +199,7 @@ void fs_mkdir(struct Disk *disk,
     }
 
     item->parent_id = current_id;
+    // Record the new directory under its parent.
     item->type = DIRECTORY_ITEM;
     item->state = ACTIVE;
     item->size = 0;
@@ -202,7 +209,7 @@ void fs_mkdir(struct Disk *disk,
     printf("Directory created successfully.\n");
 }
 
-// Change the current directory.
+// Resolve the requested path before changing the current directory ID.
 void fs_cd(struct Disk *disk,
            uint32_t *current_id,
            const char *path)
@@ -223,7 +230,7 @@ void fs_cd(struct Disk *disk,
     *current_id = item->id;
 }
 
-// Display the current absolute path.
+// Build and print the absolute path from the current directory ID.
 void fs_pwd(struct Disk *disk,
             uint32_t current_id)
 {
@@ -238,7 +245,7 @@ void fs_pwd(struct Disk *disk,
     }
 }
 
-// List active items in the current directory.
+// Show active children of this directory. File entries include their byte count.
 void fs_ls(struct Disk *disk,
            uint32_t current_id)
 {
@@ -271,7 +278,7 @@ void fs_ls(struct Disk *disk,
     }
 }
 
-// Create an empty file.
+// Reserve a slot for a new file after checking its name in this directory.
 void fs_touch(struct Disk *disk,
               uint32_t current_id,
               const char *name)
@@ -294,6 +301,7 @@ void fs_touch(struct Disk *disk,
     }
 
     item->parent_id = current_id;
+    // Initialize the file as empty and record its parent.
     item->type = FILE_ITEM;
     item->state = ACTIVE;
     item->size = 0;
@@ -304,7 +312,7 @@ void fs_touch(struct Disk *disk,
     printf("File created successfully.\n");
 }
 
-// Write content into an existing file.
+// Replace a file's contents only after checking the path, type, and length.
 void fs_write(struct Disk *disk,
               uint32_t current_id,
               const char *path,
@@ -323,6 +331,7 @@ void fs_write(struct Disk *disk,
         return;
     }
 
+    // Check that the text fits before clearing any old data.
     size_t length = strlen(content);
 
     if (length > MAX_CONTENT) {
@@ -331,6 +340,7 @@ void fs_write(struct Disk *disk,
     }
 
     memset(item->content, 0, sizeof(item->content));
+    // Copy the bytes and save their exact count for read and ls.
     memcpy(item->content, content, length);
 
     item->size = (uint32_t)length;
@@ -338,7 +348,7 @@ void fs_write(struct Disk *disk,
     printf("File written successfully.\n");
 }
 
-// Read the contents of an existing file.
+// Resolve the path and confirm the target is a file before reading it.
 void fs_read(struct Disk *disk,
              uint32_t current_id,
              const char *path)
@@ -356,11 +366,12 @@ void fs_read(struct Disk *disk,
         return;
     }
 
+    // Print the stored number of bytes, even when the data has no ending null byte.
     fwrite(item->content, 1, item->size, stdout);
     putchar('\n');
 }
 
-// Resolve the destination directory and item name.
+// For a new path, split it into a parent directory and a new name.
 static int resolve_destination(struct Disk *disk,
                                uint32_t current_id,
                                const char *destination,
@@ -378,7 +389,7 @@ static int resolve_destination(struct Disk *disk,
     struct Item *target =
         fs_resolve_path(disk, current_id, destination);
 
-    // Destination is an existing directory.
+    // An existing directory keeps the source item's name.
     if (target != NULL) {
 
         if (target->type != DIRECTORY_ITEM) {
@@ -395,6 +406,7 @@ static int resolve_destination(struct Disk *disk,
     char path[MAX_PATH_LENGTH];
     strcpy(path, destination);
 
+    // The last slash splits the new name from its parent path.
     char *slash = strrchr(path, '/');
     const char *new_name = path;
 
@@ -411,6 +423,7 @@ static int resolve_destination(struct Disk *disk,
 
         strcpy(name, new_name);
 
+        // A single starting slash puts the new name directly under the root.
         if (slash == path) {
             *parent_id = ROOT_ID;
         }
@@ -442,7 +455,7 @@ static int resolve_destination(struct Disk *disk,
     return 1;
 }
 
-// Copy an existing file.
+// Check both paths and reserve a new slot so the copy is independent.
 void fs_cp(struct Disk *disk,
            uint32_t current_id,
            const char *source,
@@ -482,6 +495,7 @@ void fs_cp(struct Disk *disk,
         return;
     }
 
+    // Give the copy its own location and duplicate the original bytes.
     copy->parent_id = parent_id;
     copy->type = FILE_ITEM;
     copy->state = ACTIVE;
@@ -494,7 +508,7 @@ void fs_cp(struct Disk *disk,
     printf("File copied successfully.\n");
 }
 
-// Move or rename an existing file or directory.
+// Move the existing record or rename it without allocating a new slot.
 void fs_mv(struct Disk *disk,
            uint32_t current_id,
            const char *source,
@@ -508,6 +522,7 @@ void fs_mv(struct Disk *disk,
         return;
     }
 
+    // The root must stay at the top of the directory tree.
     if (item->id == ROOT_ID) {
         printf("Error: Cannot move the root directory.\n");
         return;
@@ -527,8 +542,7 @@ void fs_mv(struct Disk *disk,
         return;
     }
 
-    // Prevent moving a directory into itself
-    // or one of its own subdirectories.
+    // Walk up from the destination to prevent a loop in the directory tree.
     if (item->type == DIRECTORY_ITEM) {
 
         uint32_t check_id = parent_id;
@@ -560,6 +574,7 @@ void fs_mv(struct Disk *disk,
         }
     }
 
+    // Update the location and name after all destination checks pass.
     item->parent_id = parent_id;
     strcpy(item->name, name);
 

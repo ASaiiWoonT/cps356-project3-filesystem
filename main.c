@@ -5,36 +5,42 @@
 #include <stdio.h>
 #include <string.h>
 
-// Member 2
+
+// The command loop is defined in shell.c. This declaration lets main call it.
 void shell_run(struct Disk *disk, const char *disk_path);
 
-// Member 1
+
+// Build a small study image with one directory and one file in the Recycle Bin.
 static int create_example(struct Disk *disk)
 {
-    disk_init(disk);  // This creates the root and leaves 31 slots free.
+    // Start with the root directory and reserve two more slots.
+    disk_init(disk);
     struct Item *school = disk_allocate(disk);
     struct Item *notes = disk_allocate(disk);
     if (school == NULL || notes == NULL) {
         return 0;
     }
 
+    // Add /school as a directory under the root.
     school->type = DIRECTORY_ITEM;
-    school->parent_id = ROOT_ID;  // The root contains /school.
+    school->parent_id = ROOT_ID;
     strcpy(school->name, "school");
 
+    // Put notes.txt in the bin and keep its original parent and contents.
     notes->parent_id = school->id;
     strcpy(notes->name, "notes.txt");
     memcpy(notes->content, "hello", 5);
     notes->size = 5;                // The file holds five bytes, with no terminator.
     notes->state = RECYCLED;
     strcpy(notes->original_path, "/school");
-    notes->deleted_at = 1;          // A stand-in for the deletion timestamp.
+    notes->deleted_at = 1;          // Fixed timestamp for the demo.
     return 1;
 }
 
+// Open the interactive shell by default. The seed and show commands are for the study demo.
 int main(int argc, char **argv)
 {
-    // Member 2 - Interactive shell startup
+    // Use the default disk image unless a path was given on the command line.
     if (argc == 1 || argc == 2) {
         const char *disk_path = "virtual_disk.bin";
 
@@ -42,9 +48,11 @@ int main(int argc, char **argv)
             disk_path = argv[1];
         }
 
+        // Try to load the image before starting the shell.
         struct Disk shell_disk;
         enum DiskResult result = disk_load(&shell_disk, disk_path);
 
+        // A missing image gets a fresh disk. A damaged or unreadable image stops startup.
         if (result == DISK_MISSING) {
             disk_init(&shell_disk);
             printf("New virtual disk initialized.\n");
@@ -59,14 +67,13 @@ int main(int argc, char **argv)
 
         printf("Welcome to OS Shell Simulator!\n");
 
+        // Pass the loaded disk and its save path to the command loop.
         shell_run(&shell_disk, disk_path);
 
         return 0;
     }
-    // End of Member 2 additions
 
-
-    // Member 1 - Original seed and show functionality
+    // The study demo expects seed or show followed by an image path.
     if (argc != 3 || (strcmp(argv[1], "seed") != 0 && strcmp(argv[1], "show") != 0)) {
         fprintf(stderr, "Usage: %s seed|show image-path\n", argv[0]);
         return 1;
@@ -74,6 +81,7 @@ int main(int argc, char **argv)
 
     struct Disk disk;
     enum DiskResult loaded = disk_load(&disk, argv[2]);
+    // Seed saves a sample image only at a new path.
     if (strcmp(argv[1], "seed") == 0) {
         if (loaded != DISK_MISSING) {
             fprintf(stderr, "Choose a new path for the demonstration image.\n");
@@ -87,11 +95,13 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    // Show needs an existing valid image.
     if (loaded != DISK_OK) {
         fprintf(stderr, "Could not load %s (result %d).\n", argv[2], loaded);
         return 1;
     }
 
+    // Print each used slot, including any recycled file and its original location.
     for (int i = 0; i < MAX_ITEMS; ++i) {
         const struct Item *item = &disk.items[i];
         if (item->state == FREE) {
@@ -108,6 +118,7 @@ int main(int argc, char **argv)
         }
         putchar('\n');
     }
+
     printf("Free slots: %d\n", disk_free_slots(&disk));
     return 0;
 }
