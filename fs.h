@@ -73,4 +73,9 @@ void fs_mv(struct Disk *disk,
            const char *source,
            const char *destination);
 
+// Report whether files with this exact name are active, recycled, or absent.
+void fs_find(struct Disk *disk,
+             const char *name);
+
+
 #endif // PROJECT3_FS_H

@@ -580,3 +580,39 @@ void fs_mv(struct Disk *disk,
 
     printf("Item moved successfully.\n");
 }
+
+
+void fs_find(struct Disk *disk, const char *name)
+{
+    if (!valid_name(name)) {
+        printf("Error: Invalid file name.\n");
+        return;
+    }
+
+    int active_found = 0;
+    int recycled_found = 0;
+
+    for (int i = 0; i < MAX_ITEMS; i++) {
+        struct Item *item = &disk->items[i];
+
+        if (item->type == FILE_ITEM &&
+            strcmp(item->name, name) == 0) {
+            if (item->state == ACTIVE) {
+                active_found = 1;
+            }
+            else if (item->state == RECYCLED) {
+                recycled_found = 1;
+            }
+        }
+    }
+
+    if (active_found) {
+        printf("File '%s' is on the disk.\n", name);
+    }
+    if (recycled_found) {
+        printf("File '%s' is in the Recycle Bin.\n", name);
+    }
+    if (!active_found && !recycled_found) {
+        printf("File '%s' does not exist.\n", name);
+    }
+}

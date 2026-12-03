@@ -289,6 +289,16 @@ void shell_run(struct Disk *disk, const char *disk_path)
             fs_mv(disk, current_id, args[1], args[2]);
         }
 
+        // Search all directories for files with the supplied name.
+        else if (strcmp(args[0], "find") == 0) {
+            if (argc != 2) {
+                printf("Usage: find [name]\n");
+                continue;
+            }
+
+            fs_find(disk, args[1]);
+        }
+
         // Exit only after a successful save, so the user can retry.
         else if (strcmp(args[0], "exit") == 0) {
 
@@ -312,4 +322,5 @@ void shell_run(struct Disk *disk, const char *disk_path)
             printf("Unknown command: %s\n", args[0]);
         }
     }
+
 }
